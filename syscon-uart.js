@@ -1583,11 +1583,12 @@
     const fantblTshut1Input = document.getElementById('uartTshut1Input');
     const fantblAutoCsumCb = document.getElementById('uartFantblAutoCsum');
     const fantblWriteZoneBtn = document.getElementById('uartFantblWriteZoneBtn');
-    const fantblWriteTrpBtn = document.getElementById('uartFantblWriteTrpBtn');
     const fantblPasteInput = document.getElementById('uartFantblPasteInput');
     const fantblLoadPasteBtn = document.getElementById('uartFantblLoadPasteBtn');
     const fantblExecPasteBtn = document.getElementById('uartFantblExecPasteBtn');
+    const fantblCopyCmdsBtn = document.getElementById('uartFantblCopyCmdsBtn');
     const fantblPreview = document.getElementById('uartFantblPreview');
+    const fantblPreviewNote = document.getElementById('uartFantblPreviewNote');
 
     const cmdInput = document.getElementById('uartCommandInput');
     const sendBtn = document.getElementById('uartSendBtn');
@@ -1711,7 +1712,6 @@
       if (resetVoltBtn) resetVoltBtn.disabled = !connected;
       if (fantblReadAllBtn) fantblReadAllBtn.disabled = !connected;
       if (fantblWriteZoneBtn) fantblWriteZoneBtn.disabled = !connected;
-      if (fantblWriteTrpBtn) fantblWriteTrpBtn.disabled = !connected;
       if (fantblExecPasteBtn) fantblExecPasteBtn.disabled = !connected;
       cmdInput.disabled = !connected;
       sendBtn.disabled = !connected;
@@ -3550,23 +3550,47 @@
       return z;
     }
 
-    function getFanZonePreviewLines() {
+    function getTrpTshutdownCommands() {
+      const cmds = [];
+      const readVal = (inp) => (inp && inp.value.trim() !== '' ? parseFloat(inp.value) : NaN);
+      const vTrp0 = readVal(fantblTrp0Input);
+      const vTsh0 = readVal(fantblTshut0Input);
+      const vTrp1 = readVal(fantblTrp1Input);
+      const vTsh1 = readVal(fantblTshut1Input);
+      if (!Number.isNaN(vTrp0)) cmds.push(`trp setini 0 ${vTrp0.toFixed(2)}`);
+      if (!Number.isNaN(vTsh0)) cmds.push(`tshutdown setini 0 ${vTsh0.toFixed(2)}`);
+      if (!Number.isNaN(vTrp1)) cmds.push(`trp setini 1 ${vTrp1.toFixed(2)}`);
+      if (!Number.isNaN(vTsh1)) cmds.push(`tshutdown setini 1 ${vTsh1.toFixed(2)}`);
+      return cmds;
+    }
+
+    function getFanZoneWriteCommands() {
       const z = getActiveFanZoneObj();
-      const lines = z.rows.map((r, idx) =>
+      const cmds = z.rows.map((r, idx) =>
         `fantbl setini ${z.zoneId} p${idx} ${Number(r.tempD).toFixed(2)} ${Number(r.tempU).toFixed(2)} ${dutyPctToHex(r.dutyPct)}`
       );
-      if (fantblAutoCsumCb && fantblAutoCsumCb.checked && lines.length > 0) {
-        lines.push('eepcsum (+ 不整合時の w 自動修正)');
-      }
-      return lines;
+      return cmds.concat(getTrpTshutdownCommands());
     }
 
     function updateFantblPreview() {
-      if (!fantblPreview) return;
-      const lines = getFanZonePreviewLines();
-      fantblPreview.textContent = lines.length > 0
-        ? lines.join('\n')
-        : '（このゾーンには設定段階がありません。「＋ 段階を追加」または貼り付け機能から追加してください）';
+      const lines = getFanZoneWriteCommands();
+      if (fantblCopyCmdsBtn) {
+        fantblCopyCmdsBtn.disabled = lines.length === 0;
+      }
+      if (fantblPreview) {
+        fantblPreview.textContent = lines.length > 0
+          ? lines.join('\n')
+          : '（表示中のゾーンに段階がなく、trp / tshutdown も未入力です。「＋ 段階を追加」または貼り付け機能から設定してください）';
+      }
+      if (fantblPreviewNote) {
+        if (lines.length === 0) {
+          fantblPreviewNote.textContent = '';
+        } else if (fantblAutoCsumCb && fantblAutoCsumCb.checked) {
+          fantblPreviewNote.textContent = '※ 書き込みボタン実行時は、上記コマンドの後に eepcsum の確認・自動修正も連続で実行されます。';
+        } else {
+          fantblPreviewNote.textContent = '※ コピペ実行や書き込み後は、忘れずに eepcsum の確認・修正を実行してください。';
+        }
+      }
     }
 
     function renderFanTableRows() {
@@ -4140,7 +4164,10 @@
     }
 
     [fantblTrp0Input, fantblTshut0Input, fantblTrp1Input, fantblTshut1Input].forEach(inp => {
-      if (inp) inp.addEventListener('input', drawFanTableChart);
+      if (inp) inp.addEventListener('input', () => {
+        drawFanTableChart();
+        updateFantblPreview();
+      });
     });
     if (fantblAutoCsumCb) fantblAutoCsumCb.addEventListener('change', updateFantblPreview);
     if (fantblReadAllBtn) fantblReadAllBtn.addEventListener('click', () => readAllFanTables(false));
@@ -4148,35 +4175,43 @@
     if (fantblWriteZoneBtn) {
       fantblWriteZoneBtn.addEventListener('click', async () => {
         const z = getActiveFanZoneObj();
-        if (z.rows.length === 0) {
-          appendLog('ERR', '書き込むファンテーブル段階がありません。');
+        const cmds = getFanZoneWriteCommands();
+        if (cmds.length === 0) {
+          appendLog('ERR', '書き込むファンテーブル段階または trp / tshutdown がありません。');
           return;
         }
-        const cmds = z.rows.map((r, idx) =>
-          `fantbl setini ${z.zoneId} p${idx} ${Number(r.tempD).toFixed(2)} ${Number(r.tempU).toFixed(2)} ${dutyPctToHex(r.dutyPct)}`
-        );
-        await executeSetiniList(cmds, `【ファンテーブル EEPROM 書き込み確認 (${z.label} / ゾーン ${z.zoneId})】`);
+        await executeSetiniList(cmds, `【ファンテーブル ＆ trp / tshutdown EEPROM 書き込み確認 (${z.label} / ゾーン ${z.zoneId})】`);
       });
     }
 
-    if (fantblWriteTrpBtn) {
-      fantblWriteTrpBtn.addEventListener('click', async () => {
-        const cmds = [];
-        const vTrp0 = fantblTrp0Input && fantblTrp0Input.value.trim() !== '' ? parseFloat(fantblTrp0Input.value) : NaN;
-        const vTsh0 = fantblTshut0Input && fantblTshut0Input.value.trim() !== '' ? parseFloat(fantblTshut0Input.value) : NaN;
-        const vTrp1 = fantblTrp1Input && fantblTrp1Input.value.trim() !== '' ? parseFloat(fantblTrp1Input.value) : NaN;
-        const vTsh1 = fantblTshut1Input && fantblTshut1Input.value.trim() !== '' ? parseFloat(fantblTshut1Input.value) : NaN;
-
-        if (!Number.isNaN(vTrp0)) cmds.push(`trp setini 0 ${vTrp0.toFixed(2)}`);
-        if (!Number.isNaN(vTsh0)) cmds.push(`tshutdown setini 0 ${vTsh0.toFixed(2)}`);
-        if (!Number.isNaN(vTrp1)) cmds.push(`trp setini 1 ${vTrp1.toFixed(2)}`);
-        if (!Number.isNaN(vTsh1)) cmds.push(`tshutdown setini 1 ${vTsh1.toFixed(2)}`);
-
-        if (cmds.length === 0) {
-          appendLog('ERR', '書き込む trp または tshutdown の温度を入力してください。');
-          return;
+    if (fantblCopyCmdsBtn) {
+      fantblCopyCmdsBtn.addEventListener('click', async () => {
+        const text = getFanZoneWriteCommands().join('\n');
+        if (!text) return;
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            copied = true;
+          }
+        } catch (_) {}
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch (_) {}
         }
-        await executeSetiniList(cmds, '【保護温度 (trp / tshutdown) EEPROM 書き込み確認】');
+        if (copied) {
+          const orig = fantblCopyCmdsBtn.textContent;
+          fantblCopyCmdsBtn.textContent = '✅ コピーしました';
+          setTimeout(() => { fantblCopyCmdsBtn.textContent = orig; }, 1400);
+        }
       });
     }
 

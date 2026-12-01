@@ -1202,8 +1202,7 @@
               </label>
 
               <div class="uart-btn-group" style="margin-top:10px;">
-                <button type="button" id="uartFantblWriteZoneBtn" class="uart-btn uart-btn-warn" disabled>💾 表示中のファンテーブルを書き込む (fantbl setini)</button>
-                <button type="button" id="uartFantblWriteTrpBtn" class="uart-btn uart-btn-danger" disabled>🌡 trp / tshutdown を書き込む</button>
+                <button type="button" id="uartFantblWriteZoneBtn" class="uart-btn uart-btn-warn" disabled>💾 ファンテーブル ＆ trp / tshutdown を書き込む</button>
               </div>
 
               <div class="uart-fantbl-paste-box">
@@ -1215,7 +1214,12 @@
                 </div>
               </div>
 
-              <pre id="uartFantblPreview" class="cmd-output-box" style="margin-top:10px; font-size:0.78rem;"></pre>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; flex-wrap:wrap;">
+                <span class="calc-label" style="margin:0;">📤 書き込み対象コマンド一覧（<code>fantbl</code> / <code>trp</code> / <code>tshutdown</code> コピペ用）</span>
+                <button type="button" id="uartFantblCopyCmdsBtn" class="copy-btn">📋 コマンドをコピー</button>
+              </div>
+              <pre id="uartFantblPreview" class="cmd-output-box" style="margin-top:6px; font-size:0.78rem; user-select:all;"></pre>
+              <div id="uartFantblPreviewNote" class="site-description" style="font-size:0.74rem; margin:4px 0 0 0;"></div>
             </div>
           </div>
             </div><!-- /.uart-workspace-main -->
